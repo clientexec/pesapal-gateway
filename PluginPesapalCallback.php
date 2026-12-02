@@ -55,14 +55,20 @@ class PluginPesapalCallback extends PluginCallback
             $status = $elements[1];
             curl_close($ch);
 
-            $invoice = new Invoice($pesapal_merchant_reference);
-            $cPlugin = new Plugin($pesapal_merchant_reference, "pesapal", $this->user);
-            $cPlugin->setTransactionID($pesapalTrackingId);
-            $cPlugin->setAmount($invoice->getPrice());
-            $cPlugin->setAction('charge');
+            if (ctype_digit((string) $pesapal_merchant_reference)) {
+                $cPlugin = new Plugin($pesapal_merchant_reference, "pesapal", $this->user);
 
-            if ($status == 'COMPLETED') {
-                $cPlugin->PaymentAccepted($invoice->getPrice(), "Pesapal payment was accepted.", $pesapalTrackingId);
+                // Pesapal's status query doesn't return the amount. The order was created for the
+                // balance due, so apply that (never the full invoice price, which would turn a
+                // partial payment into account credit), and apply each tracking id only once.
+                $balanceDue = $cPlugin->m_Invoice->getBalanceDue();
+
+                if ($status == 'COMPLETED' && $balanceDue > 0 && !$cPlugin->TransExists($pesapalTrackingId)) {
+                    $cPlugin->setTransactionID($pesapalTrackingId);
+                    $cPlugin->setAmount($balanceDue);
+                    $cPlugin->setAction('charge');
+                    $cPlugin->PaymentAccepted($balanceDue, "Pesapal payment was accepted.", $pesapalTrackingId);
+                }
             }
 
             $resp="pesapal_notification_type=$pesapalNotification&pesapal_transaction_tracking_id=$pesapalTrackingId&pesapal_merchant_reference=$pesapal_merchant_reference";
